@@ -1,0 +1,156 @@
+<Window x:Class="DaeMusicas.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DaeMusicas" Width="940" Height="640" MinWidth="760" MinHeight="480"
+        WindowStartupLocation="CenterScreen" AllowDrop="True"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI" FontSize="13.5" UseLayoutRounding="True">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="210"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Barra lateral -->
+        <Border Background="{StaticResource Panel}">
+            <DockPanel Margin="12">
+                <TextBlock DockPanel.Dock="Top" FontSize="20" FontWeight="Bold" Margin="8,6,0,20">
+                    <Run Text="Dae"/><Run Text="Musicas" Foreground="{StaticResource Accent}"/>
+                </TextBlock>
+                <TextBlock DockPanel.Dock="Top" Text="PLAYLISTS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Muted}" Margin="10,0,0,6"/>
+                <Button DockPanel.Dock="Bottom" x:Name="SettingsButton" Content="Configurações" Margin="0,8,0,0" Click="ToggleSettings"/>
+                <Button DockPanel.Dock="Bottom" Content="+ Nova playlist" Background="Transparent" Click="NewPlaylist"/>
+                <ListBox x:Name="PlaylistList" SelectionChanged="PlaylistSelected">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Tocar esta playlist" Click="PlayPlaylist"/>
+                            <MenuItem Header="Renomear" Click="RenamePlaylist"/>
+                            <MenuItem Header="Excluir playlist" Click="DeletePlaylist"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- Músicas -->
+        <DockPanel x:Name="LibraryView" Grid.Column="1" Margin="22,16,16,4">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Height="36">
+                        <TextBox x:Name="SearchBox" Width="170" VerticalContentAlignment="Center" TextChanged="SearchChanged"/>
+                        <TextBlock Text="Buscar música" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                    <Button Content="+ Músicas" Height="36" Margin="8,0,0,0" Click="AddFiles"/>
+                    <Button Content="+ Pasta" Height="36" Margin="8,0,0,0" Click="AddFolder"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock x:Name="PlaylistTitle" FontSize="22" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="PlaylistInfo" Foreground="{StaticResource Muted}"/>
+                </StackPanel>
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Bottom" x:Name="StatusText" Foreground="{StaticResource Muted}" FontSize="12" Margin="4,4,0,0"/>
+            <Grid>
+                <TextBlock x:Name="EmptyHint" Text="Arraste músicas ou pastas para cá" Foreground="{StaticResource Muted}"
+                           FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <ListBox x:Name="TrackList" SelectionMode="Extended" MouseDoubleClick="TrackDoubleClick" KeyDown="TrackKeyDown"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Tocar" Click="PlaySelected"/>
+                            <MenuItem Header="Renomear" Click="RenameTrack"/>
+                            <MenuItem Header="Escolher capa na internet…" Click="PickCover"/>
+                            <MenuItem Header="Usar imagem do computador…" Click="CoverFromFile"/>
+                            <MenuItem Header="Mover para cima" Click="MoveUp"/>
+                            <MenuItem Header="Mover para baixo" Click="MoveDown"/>
+                            <MenuItem x:Name="AddToItem" Header="Adicionar a outra playlist…" Click="AddToPlaylist"/>
+                            <MenuItem Header="Remover da playlist (Del)" Click="RemoveSelected"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="38"/>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Number}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Width="40" Height="40" HorizontalAlignment="Left" CornerRadius="6" Background="{StaticResource Raised}">
+                                    <Grid>
+                                        <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Border CornerRadius="6">
+                                            <Border.Background><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Border.Background>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <TextBlock x:Name="title" Grid.Column="2" Text="{Binding Title}" VerticalAlignment="Center" ToolTip="{Binding Path}"/>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                    <Setter TargetName="title" Property="Foreground" Value="{StaticResource Accent}"/>
+                                    <Setter TargetName="title" Property="FontWeight" Value="SemiBold"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </DockPanel>
+
+        <!-- Configurações (montadas em código) -->
+        <ScrollViewer x:Name="SettingsView" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="SettingsPanel" Margin="26,16,26,26" MaxWidth="640" HorizontalAlignment="Left"/>
+        </ScrollViewer>
+
+        <!-- Player -->
+        <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1.5*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <DockPanel>
+                    <Border Width="56" Height="56" CornerRadius="8" Background="{StaticResource Raised}" Margin="0,0,12,0">
+                        <Border x:Name="NowCover" CornerRadius="8"/>
+                    </Border>
+                    <TextBlock x:Name="NowTitle" Text="Nada tocando" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                </DockPanel>
+                <StackPanel Grid.Column="1" Margin="12,0">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button x:Name="ShuffleButton" Style="{StaticResource Icon}" Content="&#xE8B1;" ToolTip="Aleatório (liga/desliga)" Click="Shuffle"/>
+                        <Button Style="{StaticResource Icon}" Content="&#xE892;" ToolTip="Anterior" Click="Previous"/>
+                        <Button x:Name="PlayButton" Style="{StaticResource Icon}" Content="&#xE768;" FontSize="22" ToolTip="Tocar / pausar" Click="PlayPause"/>
+                        <Button Style="{StaticResource Icon}" Content="&#xE893;" ToolTip="Próxima" Click="Next"/>
+                        <Button x:Name="RepeatButton" Style="{StaticResource Icon}" Content="&#xE8EE;" ToolTip="Repetir" Click="Repeat"/>
+                    </StackPanel>
+                    <DockPanel>
+                        <TextBlock x:Name="ElapsedText" Text="0:00" Width="40" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="DurationText" DockPanel.Dock="Right" Text="0:00" Width="40" TextAlignment="Right" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <Slider x:Name="SeekSlider" Maximum="1" ValueChanged="SeekChanged" VerticalAlignment="Center" Margin="6,0"/>
+                    </DockPanel>
+                </StackPanel>
+                <DockPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="MuteButton" Style="{StaticResource Icon}" Content="&#xE767;" ToolTip="Mudo" Click="Mute"/>
+                    <Slider x:Name="VolumeSlider" Width="110" Maximum="100" ValueChanged="VolumeChanged" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="VolumeText" Width="38" TextAlignment="Right" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
