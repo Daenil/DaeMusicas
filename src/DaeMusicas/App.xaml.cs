@@ -56,6 +56,7 @@ namespace DaeMusicas
             };
 
             var window = new MainWindow();
+            _ = Sounds.Warm(); // sons do SIMP na memória, prontos para tocar
             MainWindow = window;
             ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => Dispatcher.Invoke(window.Quit), null, -1, false);
             ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.Invoke(window.ShowFromTray), null, -1, false);

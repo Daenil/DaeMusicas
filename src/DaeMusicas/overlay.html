@@ -20,6 +20,7 @@
   #title { font-size: 21px; font-weight: 600; line-height: 1.25; margin-top: 4px; display: -webkit-box;
            -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--accent); transition: width .5s linear; }
+  #requester { font-size: 13px; opacity: .75; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -27,7 +28,7 @@
 <div id="wrap" class="bottom-left">
   <div id="card">
     <img id="cover" alt="" hidden>
-    <div id="text"><div id="label"></div><div id="title"></div></div>
+    <div id="text"><div id="label"></div><div id="title"></div><div id="requester" hidden></div></div>
     <div id="bar"></div>
   </div>
 </div>
@@ -35,7 +36,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const audio = $("audio");
-let lastTrack = null, lastPreview = null, seekToken = null, audioTrack = null, hideTimer = null, state = null;
+let lastSeek = null, soundToken = null, lastTrack = null, lastPreview = null, seekToken = null, audioTrack = null, hideTimer = null, state = null;
 
 function rgba(hex, alpha) {
   const n = parseInt(hex.replace("#", ""), 16);
@@ -57,6 +58,9 @@ function render(s) {
   $("card").style.background = rgba(o.backgroundColor, o.opacity / 100);
   $("label").textContent = o.label;
   $("title").textContent = s.title || "Nome da música aparece aqui";
+  const who = s.requester ? `pedido por ${s.requester}` : "";
+  $("requester").hidden = !who && !s.fromRadio;
+  $("requester").textContent = s.fromRadio ? (who ? `📻 ${who}` : "📻 Rádio") : who;
   $("bar").hidden = !o.showProgress;
   $("bar").style.width = s.duration ? `${100 * s.position / s.duration}%` : "0";
 
@@ -69,9 +73,19 @@ function render(s) {
   if (preview) show(o.seconds || 8);
 
   const current = s.playing ? s.trackId : null;
-  if (current && current !== lastTrack) { lastTrack = current; show(o.seconds); }
+  const restarted = current && current === lastTrack && lastSeek !== s.seekToken && s.position < 1.5;
+  if (current) lastSeek = s.seekToken;
+  if ((current && current !== lastTrack) || restarted) { lastTrack = current; show(o.seconds); }
   else if (o.seconds === 0) { current ? show(0) : preview || $("card").classList.remove("show"); }
   if (!s.trackId) { lastTrack = null; if (!preview) $("card").classList.remove("show"); }
+
+  // Sons de aviso do SIMP (só quando o som sai pelo overlay).
+  if (soundToken !== null && s.soundToken !== soundToken && s.overlayAudio && !s.muted) {
+    const effect = new Audio(`/sfx/${s.soundToken}`);
+    effect.volume = Math.pow(s.volume / 100, 2) * 0.55;
+    effect.play().catch(() => {});
+  }
+  soundToken = s.soundToken;
 
   syncAudio(s);
 }
@@ -93,6 +107,7 @@ function syncAudio(s) {
     if (audioTrack) { audio.pause(); audio.removeAttribute("src"); audio.load(); audioTrack = null; }
     return;
   }
+  if (s.loading) { audio.pause(); return; } // áudio do YouTube ainda chegando
   setVolume(s.muted ? 0 : Math.pow(s.volume / 100, 2) * (s.trackGain || 1));
   if (audioTrack !== s.trackId) { audioTrack = s.trackId; audio.src = `/audio/${s.trackId}`; seekToken = null; }
   if (seekToken !== s.seekToken || Math.abs(audio.currentTime - s.position) > 1.5) {

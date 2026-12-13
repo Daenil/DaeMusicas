@@ -1,0 +1,217 @@
+<UserControl x:Class="DaeMusicas.SimpView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Panel}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="14"/>
+        </Style>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Small" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="Step" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="15"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="22,16,16,6">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="232"/>
+        </Grid.ColumnDefinitions>
+
+        <DockPanel Margin="0,0,16,0">
+            <!-- Título -->
+            <TextBlock DockPanel.Dock="Top" FontFamily="{StaticResource Logo}" FontSize="26" FontWeight="ExtraBold" Margin="0,0,0,12">
+                <Run Text="Simp"/><Run Text="." Foreground="#5E6CFF"/>
+            </TextBlock>
+
+            <!-- Busca -->
+            <Border DockPanel.Dock="Top" x:Name="SearchFrame" Background="{StaticResource Raised}" CornerRadius="10" Height="42"
+                    BorderThickness="1" BorderBrush="{StaticResource Line}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="Placeholder" Grid.Column="1" Text="Busque uma música ou cole um link do YouTube" Foreground="{StaticResource Muted}"
+                               VerticalAlignment="Center" Margin="2,0" IsHitTestVisible="False"/>
+                    <TextBox x:Name="Input" Grid.Column="1" Padding="0" VerticalAlignment="Center" TextChanged="InputChanged" PreviewKeyDown="InputKey">
+                        <TextBox.Template>
+                            <ControlTemplate TargetType="TextBox">
+                                <ScrollViewer x:Name="PART_ContentHost" Background="Transparent"/>
+                            </ControlTemplate>
+                        </TextBox.Template>
+                    </TextBox>
+                    <Button Grid.Column="2" x:Name="AddButton" Content="Adicionar" Background="{StaticResource Accent}" Margin="6,5" Padding="14,4" Click="AddClick"/>
+                </Grid>
+            </Border>
+
+            <Popup x:Name="Suggestions" PlacementTarget="{Binding ElementName=SearchFrame}" Placement="Bottom" VerticalOffset="6"
+                   StaysOpen="False" AllowsTransparency="True" Width="{Binding ActualWidth, ElementName=SearchFrame}">
+                <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="6">
+                    <StackPanel>
+                        <TextBlock x:Name="SuggestionStatus" Foreground="{StaticResource Muted}" Margin="10,6"/>
+                        <ListBox x:Name="SuggestionList" MaxHeight="330" Focusable="False" PreviewMouseLeftButtonUp="SuggestionClick">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid x:Name="row" Background="Transparent">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="76"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="66" Height="37" CornerRadius="5" HorizontalAlignment="Left">
+                                            <Border.Background><ImageBrush ImageSource="{Binding Thumb}" Stretch="UniformToFill"/></Border.Background>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}"/>
+                                            <TextBlock x:Name="detail" Text="{Binding Detail}" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Blocked}" Value="True">
+                                            <Setter TargetName="row" Property="Opacity" Value="0.55"/>
+                                            <Setter TargetName="detail" Property="Foreground" Value="#F87171"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- Aviso: o que aconteceu com o último pedido -->
+            <Border DockPanel.Dock="Top" x:Name="Notice" CornerRadius="8" Padding="12,8" Margin="0,8,0,0" BorderThickness="1" Visibility="Collapsed">
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap"/>
+            </Border>
+
+            <!-- Tocando agora -->
+            <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Margin="0,12,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Width="76" Height="76" CornerRadius="9" Background="{StaticResource Raised}">
+                        <Border x:Name="NowArt" CornerRadius="9"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="NowLabel" Style="{StaticResource Caption}" Foreground="{StaticResource Accent}"/>
+                        <TextBlock x:Name="NowTitle" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,2"/>
+                        <TextBlock x:Name="NowDetail" FontSize="12" Foreground="{StaticResource Muted}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <DockPanel DockPanel.Dock="Top" Margin="2,16,0,6">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Style="{StaticResource Small}" Content="Embaralhar" Click="Shuffle"/>
+                    <Button Style="{StaticResource Small}" Content="Limpar fila" Margin="6,0,0,0" Click="Clear"/>
+                </StackPanel>
+                <TextBlock x:Name="QueueCaption" Style="{StaticResource Caption}"/>
+            </DockPanel>
+
+            <!-- Fila -->
+            <Grid>
+                <TextBlock x:Name="EmptyQueue" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextAlignment="Center" TextWrapping="Wrap"/>
+                <ListBox x:Name="Queue" MouseDoubleClick="QueueDoubleClick" KeyDown="QueueKey">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Tocar agora" Click="PlayItem"/>
+                            <MenuItem Header="Remover da fila (Del)" Click="RemoveItem"/>
+                            <MenuItem Header="Banir esta música" Click="BanSong"/>
+                            <MenuItem Header="Banir quem pediu" Click="BanUser"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="28"/>
+                                    <ColumnDefinition Width="54"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Number}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Width="42" Height="42" CornerRadius="6" HorizontalAlignment="Left" Background="{StaticResource Raised}">
+                                    <Border CornerRadius="6">
+                                        <Border.Background><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Border.Background>
+                                    </Border>
+                                </Border>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}"/>
+                                    <TextBlock Text="{Binding Who}" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <TextBlock Text="{Binding Length}" FontSize="12" HorizontalAlignment="Right"/>
+                                    <TextBlock Text="{Binding Level}" FontSize="11" Foreground="{StaticResource Muted}" HorizontalAlignment="Right"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </DockPanel>
+
+        <!-- Ajustes e banidos -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" Text="LIMITES" Margin="0,0,0,8"/>
+                        <DockPanel Margin="0,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource Step}" Content="−" Tag="min-" Click="Step"/>
+                                <TextBlock x:Name="MaxMinutesText" Width="34" TextAlignment="Center" VerticalAlignment="Center"/>
+                                <Button Style="{StaticResource Step}" Content="+" Tag="min+" Click="Step"/>
+                            </StackPanel>
+                            <TextBlock Text="Máx. de minutos" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource Step}" Content="−" Tag="user-" Click="Step"/>
+                                <TextBlock x:Name="MaxPerUserText" Width="34" TextAlignment="Center" VerticalAlignment="Center"/>
+                                <Button Style="{StaticResource Step}" Content="+" Tag="user+" Click="Step"/>
+                            </StackPanel>
+                            <TextBlock Text="Por pessoa" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" Text="COMPORTAMENTO" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="RadioSwitch" Style="{StaticResource Switch}" Content="Rádio" Click="RadioClick"/>
+                        <CheckBox x:Name="AddSoundSwitch" Style="{StaticResource Switch}" Content="Som ao adicionar" Click="SoundClick"/>
+                        <CheckBox x:Name="EmptySoundSwitch" Style="{StaticResource Switch}" Content="Som de fila vazia" Click="SoundClick"/>
+                        <TextBlock x:Name="EqualizerNote" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock x:Name="BannedCaption" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                        <StackPanel x:Name="Banned"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

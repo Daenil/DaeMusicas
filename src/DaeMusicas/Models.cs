@@ -17,6 +17,41 @@ namespace DaeMusicas
         /// <summary>Volume médio medido; vazio enquanto não foi analisada.</summary>
         public double? Lufs { get; set; }
         public double Peak { get; set; }
+
+        // SIMP: pedidos do chat tocados direto do YouTube (nenhum áudio é salvo em disco).
+        public string VideoId { get; set; }
+        public string Requester { get; set; }
+        public bool Radio { get; set; }
+        public int Seconds { get; set; }
+    }
+
+    public class SimpSong
+    {
+        public string VideoId { get; set; }
+        public string Title { get; set; }
+        public int Seconds { get; set; }
+        /// <summary>Quem pediu, para o nome aparecer quando o rádio repetir.</summary>
+        public string Requester { get; set; }
+    }
+
+    public class SimpData
+    {
+        public int MaxMinutes { get; set; } = 5;
+        public int MaxPerUser { get; set; } = 5;
+        public bool Radio { get; set; } = true;
+        public bool AddSound { get; set; }
+        public bool EmptySound { get; set; }
+        /// <summary>Versão anterior: um interruptor para os dois sons.</summary>
+        public bool? Sounds { get; set; }
+        /// <summary>Próxima música do rádio, já escolhida para a capa aparecer na tecla de pular.</summary>
+        public string NextRadio { get; set; }
+        /// <summary>Pedidos antigos (só título e link) para o modo rádio.</summary>
+        public List<SimpSong> RadioList { get; set; } = new();
+        public int RadioIndex { get; set; }
+        /// <summary>Faixas já tocadas, para o botão "anterior".</summary>
+        public List<string> Played { get; set; } = new();
+        public List<string> BannedUsers { get; set; } = new();
+        public List<SimpSong> BannedSongs { get; set; } = new();
     }
 
     public class Playlist
@@ -62,6 +97,12 @@ namespace DaeMusicas
         public List<Track> Tracks { get; set; } = new();
         public List<Playlist> Playlists { get; set; } = new();
         public string CurrentPlaylistId { get; set; }
+        public SimpData Simp { get; set; } = new();
+
+        public const string SimpId = "simp";
+        public bool IsSimpActive => CurrentPlaylistId == SimpId;
+        public Playlist SimpQueue => FindPlaylist(SimpId);
+        public IEnumerable<Playlist> LocalPlaylists => Playlists.Where(p => p.Id != SimpId);
 
         public static readonly string[] Extensions = { ".mp3", ".wav", ".flac", ".m4a", ".mp4", ".aac", ".ogg", ".aif", ".aiff" };
 
@@ -104,10 +145,21 @@ namespace DaeMusicas
                 }
             }
             library ??= new Library();
-            if (library.Playlists.Count == 0)
+            if (library.Simp.Sounds == true) library.Simp.AddSound = library.Simp.EmptySound = true;
+            library.Simp.Sounds = null;
+            // Recupera quem pediu nas listas do rádio criadas antes de o nome ser guardado.
+            foreach (var song in library.Simp.RadioList.Where(s => s.Requester == null))
+                song.Requester = library.Tracks.LastOrDefault(t => t.VideoId == song.VideoId && !t.Radio && !string.IsNullOrEmpty(t.Requester))?.Requester;
+            foreach (var t in library.Tracks.Where(t => t.Radio && t.Requester?.StartsWith("📻") == true))
+                t.Requester = library.Simp.RadioList.FirstOrDefault(s => s.VideoId == t.VideoId)?.Requester;
+            // Análises de um áudio que veio vazio são refeitas.
+            foreach (var t in library.Tracks.Where(t => t.VideoId != null && t.Peak <= 0)) t.Lufs = null;
+            if (library.SimpQueue == null)
+                library.Playlists.Insert(0, new Playlist { Id = SimpId, Name = "SIMP" });
+            if (!library.LocalPlaylists.Any())
                 library.Playlists.Add(new Playlist { Name = "Padrão" });
             if (library.Playlists.All(p => p.Id != library.CurrentPlaylistId))
-                library.CurrentPlaylistId = library.Playlists[0].Id;
+                library.CurrentPlaylistId = library.LocalPlaylists.First().Id;
             return library;
         }
 
@@ -145,7 +197,7 @@ namespace DaeMusicas
             }
 
             var added = new List<Track>();
-            var known = Tracks.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
+            var known = Tracks.Where(t => t.Path != null).ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
             var inPlaylist = new HashSet<string>(playlist.TrackIds);
             foreach (var file in files.Where(f => Extensions.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())))
             {
@@ -167,7 +219,7 @@ namespace DaeMusicas
         /// <summary>Remove faixas que não estão em nenhuma playlist (os arquivos de música não são tocados).</summary>
         public void Prune()
         {
-            var used = new HashSet<string>(Playlists.SelectMany(p => p.TrackIds));
+            var used = new HashSet<string>(Playlists.SelectMany(p => p.TrackIds).Concat(Simp.Played).Append(Simp.NextRadio));
             foreach (var orphan in Tracks.Where(t => !used.Contains(t.Id)).ToList())
             {
                 Tracks.Remove(orphan);

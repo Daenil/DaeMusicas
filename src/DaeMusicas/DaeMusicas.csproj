@@ -16,9 +16,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
+    <PackageReference Include="YoutubeExplode" Version="6.6.4" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="overlay.html" LogicalName="overlay.html" />
     <Resource Include="daemusicas.ico" />
+    <Resource Include="Fonts\Syne-ExtraBold.ttf" />
   </ItemGroup>
 </Project>

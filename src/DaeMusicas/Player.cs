@@ -8,7 +8,7 @@ using System.Windows.Threading;
 namespace DaeMusicas
 {
     /// <summary>Fila e controles. Uma fila nunca mistura faixas de playlists diferentes. Usar só na thread da UI.</summary>
-    public class Player : IDisposable
+    public partial class Player : IDisposable
     {
         private readonly AudioEngine _engine = new();
         private readonly Random _random = new();
@@ -49,15 +49,23 @@ namespace DaeMusicas
         /// <summary>Reaplica o volume na música atual (equalizador ligado/desligado ou análise concluída).</summary>
         public void RefreshGain()
         {
-            _engine.SetGain(GainFor(CurrentTrack));
+            var gain = GainFor(CurrentTrack);
+            // Mudança do equalizador no meio da música vai devagar e fica no registro.
+            if (_engine.IsPlaying && _appliedGain > 0 && gain > 0 && Math.Abs(20 * Math.Log10(gain / _appliedGain)) > 0.5)
+                App.Log($"Equalizador: {20 * Math.Log10(gain / _appliedGain):+0.0;-0.0} dB durante {CurrentTrack?.Title}");
+            _appliedGain = gain;
+            _engine.SetGain(gain, rampMs: 3000);
             Changed?.Invoke();
         }
+
+        private float _appliedGain;
 
         private void Tick()
         {
             if (_engine.Ended)
             {
-                if (Settings.Repeat == "one") Play(CurrentTrackId);
+                if (Library.IsSimpActive) Next(automatic: true);
+                else if (Settings.Repeat == "one") Play(CurrentTrackId);
                 else Next(automatic: true);
                 return;
             }
@@ -78,10 +86,13 @@ namespace DaeMusicas
                 SwitchPlaylist(owner.Id);
             }
 
+            if (Library.IsSimpActive) return PlaySimp(track);
+
+            CancelLoading();
             var previous = CurrentTrackId;
             try
             {
-                _engine.Load(track.Path, Settings.Outputs, GainFor(track), Settings.FadeMs, play: true);
+                _engine.Load(AudioEngine.FromFile(track.Path), Settings.Outputs, _appliedGain = GainFor(track), Settings.FadeMs, play: true);
             }
             catch (Exception ex)
             {
@@ -101,6 +112,7 @@ namespace DaeMusicas
         private void SwitchPlaylist(string playlistId)
         {
             if (Library.CurrentPlaylistId == playlistId) return;
+            CancelLoading();
             Library.CurrentPlaylistId = playlistId;
             _history.Clear();
             _shuffled.Clear();
@@ -126,6 +138,7 @@ namespace DaeMusicas
         private void PlayFirst()
         {
             var ids = Library.Current.TrackIds;
+            if (Library.IsSimpActive) { StartSimp(); return; }
             if (ids.Count == 0) return;
             if (Settings.Shuffle) Random();
             else PlayFrom(0, 1);
@@ -145,6 +158,7 @@ namespace DaeMusicas
 
         public void Toggle()
         {
+            if (Loading) { _playWhenLoaded = !_playWhenLoaded; Changed?.Invoke(); return; }
             if (_engine.IsPlaying) _engine.Pause();
             else if (_engine.IsLoaded) _engine.Play();
             else if (CurrentTrackId != null) { Play(CurrentTrackId); return; }
@@ -155,12 +169,15 @@ namespace DaeMusicas
 
         public void Stop()
         {
+            CancelLoading();
             _engine.Stop(Settings.FadeMs);
             Changed?.Invoke();
         }
 
         public void Next(bool automatic = false)
         {
+            if (Library.IsSimpActive) { AdvanceSimp(); return; }
+
             var ids = Library.Current.TrackIds;
             if (ids.Count == 0) { Stop(); return; }
 
@@ -189,6 +206,8 @@ namespace DaeMusicas
         /// <summary>Faixa que o botão "próxima" vai tocar (no aleatório, a sorteada de antemão).</summary>
         public Track PeekNext()
         {
+            if (Library.IsSimpActive) return NextSimp();
+
             var ids = Library.Current.TrackIds;
             if (ids.Count == 0) return null;
             if (Settings.Shuffle)
@@ -206,6 +225,8 @@ namespace DaeMusicas
         /// <summary>Faixa que o botão "anterior" vai tocar (ignora o recomeço da música atual).</summary>
         public Track PeekPrevious()
         {
+            if (Library.IsSimpActive) return Library.Find(Library.Simp.Played.LastOrDefault());
+
             var ids = Library.Current.TrackIds;
             for (var i = _history.Count - 1; i >= 0; i--)
                 if (ids.Contains(_history[i])) return Library.Find(_history[i]);
@@ -215,7 +236,8 @@ namespace DaeMusicas
 
         public void Previous()
         {
-            if (_engine.IsLoaded && Position > TimeSpan.FromSeconds(4)) { Seek(TimeSpan.Zero); return; }
+            // Volta sempre para a anterior (a capa na tecla do Stream Deck é a dela).
+            if (Library.IsSimpActive) { PreviousSimp(); return; }
             while (_history.Count > 0)
             {
                 var id = _history[^1];
@@ -228,6 +250,8 @@ namespace DaeMusicas
 
         public void Random()
         {
+            if (Library.IsSimpActive) { RandomSimp(); return; }
+
             var ids = Library.Current.TrackIds.Where(id => id != CurrentTrackId).ToList();
             if (ids.Count == 0) ids = Library.Current.TrackIds.ToList();
             while (ids.Count > 0)
@@ -249,7 +273,7 @@ namespace DaeMusicas
         {
             Settings.Volume = Math.Clamp(volume, 0, 100);
             Settings.Muted = false;
-            _engine.SetGain(GainFor(CurrentTrack));
+            _engine.SetGain(_appliedGain = GainFor(CurrentTrack));
             Changed?.Invoke();
         }
 
@@ -279,11 +303,11 @@ namespace DaeMusicas
         {
             if (_engine.IsLoaded)
             {
-                var path = _engine.Path;
+                var source = _engine.Source;
                 var position = Position;
                 var playing = IsPlaying;
                 _engine.Stop();
-                try { _engine.Load(path, Settings.Outputs, GainFor(CurrentTrack), 0, playing, position); }
+                try { _engine.Load(source, Settings.Outputs, GainFor(CurrentTrack), 0, playing, position); }
                 catch (Exception ex) { Failed?.Invoke(ex.Message); }
                 SeekToken++;
             }
@@ -302,6 +326,7 @@ namespace DaeMusicas
         public void Remove(Playlist playlist, IEnumerable<string> trackIds)
         {
             var ids = trackIds.ToHashSet();
+            if (playlist.Id == Library.SimpId) { RemoveFromSimp(ids); return; }
             playlist.TrackIds.RemoveAll(ids.Contains);
             if (playlist.Id == Library.CurrentPlaylistId && CurrentTrackId != null && ids.Contains(CurrentTrackId))
             {

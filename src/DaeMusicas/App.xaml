@@ -3,6 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <!-- Fonte da logo "Simp." do site. -->
+        <FontFamily x:Key="Logo">pack://application:,,,/Fonts/#Syne</FontFamily>
         <SolidColorBrush x:Key="Bg" Color="#0E0E12"/>
         <SolidColorBrush x:Key="Panel" Color="#15151B"/>
         <SolidColorBrush x:Key="Raised" Color="#1F1F27"/>
@@ -119,7 +121,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RepeatButton">
                         <Border Background="Transparent" Height="16">
-                            <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"/>
+                            <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" VerticalAlignment="Center"/>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
@@ -127,11 +129,13 @@
         </Style>
         <Style TargetType="Slider">
             <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="False"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Track x:Name="PART_Track">
+                        <!-- Linha e bolinha com a mesma altura, para ficarem centradas uma na outra. -->
+                        <Track x:Name="PART_Track" Height="16">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource SliderTrack}" Background="{StaticResource Accent}"/>
                             </Track.DecreaseRepeatButton>
@@ -141,7 +145,11 @@
                             <Track.Thumb>
                                 <Thumb>
                                     <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb"><Ellipse Width="12" Height="12" Fill="White"/></ControlTemplate>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Width="12" Height="16" Background="Transparent">
+                                                <Ellipse Width="12" Height="12" Fill="White" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
                             </Track.Thumb>

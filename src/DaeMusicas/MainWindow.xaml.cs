@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -22,6 +23,7 @@ namespace DaeMusicas
 
         public string Id { get; init; }
         public string Path { get; init; }
+        public string Level { get; init; }
         public int Number { get; init; }
         public string Title { get => _title; set { _title = value; Raise(nameof(Title)); } }
         public ImageSource Cover { get => _cover; set { _cover = value; Raise(nameof(Cover)); } }
@@ -42,6 +44,8 @@ namespace DaeMusicas
         private readonly TextBlock _equalizerStatus = new() { FontSize = 12, Margin = new Thickness(0, 2, 0, 4), TextWrapping = TextWrapping.Wrap };
         private readonly System.Threading.CancellationTokenSource _closing = new();
         private bool _analyzing;
+        private object _simpState;
+        private bool ViewingSimp => View.Id == Library.SimpId;
         private string _viewPlaylistId;
         private string _nowKey;
         private bool _refreshing, _updatingBar, _fetchingCovers, _quitting;
@@ -76,7 +80,22 @@ namespace DaeMusicas
                 QueueSave();
             };
             Player.Progress += UpdateBar;
-            Player.Failed += message => StatusText.Text = message;
+            SimpArea.Attach(Player, Thumbnail, QueueSave);
+            Player.Changed += () =>
+            {
+                // Atualiza "carregando / tocando / pausado" na tela do SIMP.
+                var state = (Player.Loading, Player.IsPlaying, Player.CurrentTrackId);
+                if (SimpArea.IsVisible && !Equals(state, _simpState)) { _simpState = state; SimpArea.Refresh(); }
+            };
+            Player.QueueChanged += () =>
+            {
+                QueueSave();
+                _nowKey = null;
+                RefreshAll();
+                _server.BroadcastLibrary();
+            };
+
+            Player.Failed += message => { StatusText.Text = message; SimpArea?.ShowNotice(message, error: true); };
 
             Drop += OnDrop;
             RefreshAll();
@@ -97,7 +116,7 @@ namespace DaeMusicas
             var failed = new HashSet<string>();
             while (Settings.Equalizer && !_quitting)
             {
-                var pending = Lib.Tracks.Where(t => t.Lufs == null && !failed.Contains(t.Id)).ToList();
+                var pending = Lib.Tracks.Where(t => t.Path != null && t.Lufs == null && !failed.Contains(t.Id)).ToList();
                 if (pending.Count == 0) break;
                 var track = pending.FirstOrDefault(t => t.Id == Player.CurrentTrackId) ?? pending[0];
                 _equalizerStatus.Text = $"Analisando o volume… faltam {pending.Count}. Pode continuar usando o programa.";
@@ -108,6 +127,7 @@ namespace DaeMusicas
                     track.Peak = peak;
                     QueueSave();
                     if (track.Id == Player.CurrentTrackId) Player.RefreshGain();
+                    if (!ViewingSimp) RefreshTracks(); // mostra o ajuste ao lado da música
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
@@ -127,7 +147,7 @@ namespace DaeMusicas
             var result = new TaskCompletionSource<(double, double)>(TaskCreationOptions.RunContinuationsAsynchronously);
             new System.Threading.Thread(() =>
             {
-                try { result.SetResult(Loudness.Measure(path, _closing.Token)); }
+                try { result.SetResult(Loudness.Measure(AudioEngine.FromFile(path), _closing.Token)); }
                 catch (OperationCanceledException) { result.SetCanceled(); }
                 catch (Exception ex) { result.SetException(ex); }
             })
@@ -224,7 +244,7 @@ namespace DaeMusicas
         {
             _refreshing = true;
             PlaylistList.Items.Clear();
-            foreach (var playlist in Lib.Playlists)
+            foreach (var playlist in Lib.LocalPlaylists)
             {
                 var item = new ListBoxItem
                 {
@@ -235,7 +255,17 @@ namespace DaeMusicas
                 if (playlist.Id == View.Id) PlaylistList.SelectedItem = item;
             }
             _refreshing = false;
-            RefreshTracks();
+            // Como a logo do site: "Simp" com o ponto colorido (branco quando o botão está roxo).
+            var logo = new TextBlock { FontFamily = (FontFamily)FindResource("Logo"), FontSize = 17, FontWeight = FontWeights.ExtraBold };
+            logo.Inlines.Add(new Run((Lib.IsSimpActive ? "▶  " : "") + "Simp"));
+            var dot = new Run(".");
+            if (!Lib.IsSimpActive) dot.Foreground = new SolidColorBrush(Color.FromRgb(0x5E, 0x6C, 0xFF));
+            logo.Inlines.Add(dot);
+            SimpButton.Content = logo;
+            SimpButton.Background = (Brush)FindResource(ViewingSimp ? "Accent" : "Raised");
+            ShowMain();
+            if (ViewingSimp) SimpArea.Refresh();
+            else RefreshTracks();
         }
 
         private void RefreshTracks()
@@ -246,7 +276,8 @@ namespace DaeMusicas
             var filter = SearchBox.Text.Trim();
             _rows = all.Select((t, i) => new TrackRow
             {
-                Id = t.Id, Path = t.Path, Number = i + 1, Title = t.Title, Cover = Thumbnail(t),
+                Id = t.Id, Path = t.Path, Number = i + 1,
+                Level = SimpView.LevelText(Player, t), Title = t.Title, Cover = Thumbnail(t),
                 IsCurrent = t.Id == Player.CurrentTrackId && view.Id == Lib.CurrentPlaylistId
             }).Where(r => filter.Length == 0 || r.Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
 
@@ -320,9 +351,20 @@ namespace DaeMusicas
         private void PlaylistSelected(object sender, SelectionChangedEventArgs e)
         {
             if (_refreshing || SelectedPlaylistId == null) return;
+            var leavingSimp = ViewingSimp;
             _viewPlaylistId = SelectedPlaylistId;
             ShowSettings(false);
-            RefreshTracks();
+            if (leavingSimp) RefreshAll();
+            else RefreshTracks();
+        }
+
+        /// <summary>Abre o SIMP e passa a tocar os pedidos do chat.</summary>
+        private void OpenSimp(object sender, RoutedEventArgs e)
+        {
+            _viewPlaylistId = Library.SimpId;
+            ShowSettings(false);
+            if (!Lib.IsSimpActive) Player.SelectPlaylist(Library.SimpId, startPlaying: true);
+            RefreshAll();
         }
 
         private void NewPlaylist(object sender, RoutedEventArgs e)
@@ -354,12 +396,13 @@ namespace DaeMusicas
 
         private void DeletePlaylist(object sender, RoutedEventArgs e)
         {
-            if (Lib.Playlists.Count == 1) { StatusText.Text = "É preciso manter pelo menos uma playlist."; return; }
+            if (ViewingSimp) return;
+            if (Lib.LocalPlaylists.Count() == 1) { StatusText.Text = "É preciso manter pelo menos uma playlist."; return; }
             var playlist = View;
             if (MessageBox.Show(this, $"Excluir a playlist “{playlist.Name}”?\nOs arquivos de música não são apagados.", "DaeMusicas",
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             if (playlist.Id == Lib.CurrentPlaylistId)
-                Player.SelectPlaylist(Lib.Playlists.First(p => p != playlist).Id, startPlaying: false);
+                Player.SelectPlaylist(Lib.LocalPlaylists.First(p => p != playlist).Id, startPlaying: false);
             Lib.Playlists.Remove(playlist);
             _viewPlaylistId = Lib.CurrentPlaylistId;
             LibraryChanged();
@@ -372,6 +415,7 @@ namespace DaeMusicas
 
         private void Import(IEnumerable<string> paths)
         {
+            if (ViewingSimp) { SimpArea.ShowNotice("No SIMP só entram pedidos do YouTube. Escolha uma playlist para adicionar arquivos.", error: true); return; }
             var added = Lib.Import(paths, View);
             StatusText.Text = added.Count == 0 ? "Nenhuma música nova encontrada." : $"{added.Count} música(s) adicionada(s).";
             LibraryChanged();
@@ -470,7 +514,7 @@ namespace DaeMusicas
         private void AddToPlaylist(object sender, RoutedEventArgs e)
         {
             var tracks = Selected;
-            var others = Lib.Playlists.Where(p => p.Id != View.Id).ToList();
+            var others = Lib.LocalPlaylists.Where(p => p.Id != View.Id).ToList();
             if (tracks.Count == 0) return;
             if (others.Count == 0) { StatusText.Text = "Crie outra playlist primeiro."; return; }
             var target = Dialogs.Choose(this, "Adicionar à playlist", others);
@@ -539,8 +583,17 @@ namespace DaeMusicas
                 SettingsPage.Build(SettingsPanel, Player, _server, () => QueueCovers(Lib.Tracks.Where(t => t.CoverVersion == 0)),
                     _equalizerStatus, AnalyzeVolumes);
             SettingsView.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            LibraryView.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
             SettingsButton.Content = show ? "‹ Voltar às músicas" : "Configurações";
+            ShowMain();
+            if (!show) RefreshAll(); // o equalizador pode ter mudado
+        }
+
+        // Mostra a tela certa: configurações, SIMP ou a playlist.
+        private void ShowMain()
+        {
+            var settings = SettingsView.Visibility == Visibility.Visible;
+            SimpArea.Visibility = !settings && ViewingSimp ? Visibility.Visible : Visibility.Collapsed;
+            LibraryView.Visibility = !settings && !ViewingSimp ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 }

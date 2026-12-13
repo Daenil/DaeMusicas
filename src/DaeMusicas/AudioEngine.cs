@@ -22,7 +22,7 @@ namespace DaeMusicas
         private class Voice
         {
             public WaveStream Reader;
-            public VolumeSampleProvider Volume;
+            public RampVolume Volume;
             public FadeInOutSampleProvider Fade;
             public WasapiOut Output;
             public bool Finished;
@@ -39,10 +39,11 @@ namespace DaeMusicas
         private TimeSpan _offset;
         private float _gain = 1f;
 
-        public string Path { get; private set; }
+        /// <summary>Como abrir a faixa carregada (arquivo do disco ou áudio na memória).</summary>
+        public Func<WaveStream> Source { get; private set; }
         public TimeSpan Duration { get; private set; }
         public bool IsPlaying => _clock.IsRunning;
-        public bool IsLoaded => Path != null;
+        public bool IsLoaded => Source != null;
 
         public TimeSpan Position
         {
@@ -73,14 +74,40 @@ namespace DaeMusicas
                 ? new VorbisWaveReader(path)
                 : new AudioFileReader(path);
 
-        /// <summary>Carrega o arquivo. Lança exceção se ele não puder ser lido.</summary>
-        public void Load(string path, IReadOnlyCollection<string> deviceIds, float gain, int fadeMs, bool play, TimeSpan start = default)
+        public static Func<WaveStream> FromFile(string path) => () =>
+            File.Exists(path) ? OpenReader(path) : throw new FileNotFoundException("Arquivo não encontrado", path);
+
+        public static Func<WaveStream> FromMemory(byte[] audio) => () => new StreamMediaFoundationReader(new MemoryStream(audio, false));
+
+        /// <summary>Toca um efeito curto (MP3 na memória) por cima da música.</summary>
+        public static void PlayEffect(byte[] mp3, IReadOnlyCollection<string> deviceIds, float gain)
         {
-            if (!File.Exists(path)) throw new FileNotFoundException("Arquivo não encontrado", path);
-            using (var probe = OpenReader(path)) Duration = probe.TotalTime;
+            using var enumerator = new MMDeviceEnumerator();
+            foreach (var id in deviceIds.Distinct())
+            {
+                try
+                {
+                    var device = id == "default"
+                        ? enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
+                        : enumerator.GetDevice(id);
+                    if (device.State != DeviceState.Active) continue;
+                    var reader = new Mp3FileReader(new MemoryStream(mp3, false));
+                    var output = new WasapiOut(device, AudioClientShareMode.Shared, true, 100);
+                    output.Init(new VolumeSampleProvider(reader.ToSampleProvider()) { Volume = gain });
+                    output.PlaybackStopped += (_, _) => Task.Run(() => { output.Dispose(); reader.Dispose(); });
+                    output.Play();
+                }
+                catch (Exception ex) { App.Log($"Som de aviso: {ex.Message}"); }
+            }
+        }
+
+        /// <summary>Carrega a faixa. Lança exceção se ela não puder ser lida.</summary>
+        public void Load(Func<WaveStream> source, IReadOnlyCollection<string> deviceIds, float gain, int fadeMs, bool play, TimeSpan start = default)
+        {
+            using (var probe = source()) Duration = probe.TotalTime;
 
             Stop(fadeMs);
-            Path = path;
+            Source = source;
             _gain = gain;
             _offset = start;
 
@@ -95,9 +122,9 @@ namespace DaeMusicas
                         : enumerator.GetDevice(id);
                     if (device.State != DeviceState.Active) continue;
 
-                    voice.Reader = OpenReader(path);
+                    voice.Reader = source();
                     if (start > TimeSpan.Zero) voice.Reader.CurrentTime = start;
-                    voice.Volume = new VolumeSampleProvider(voice.Reader.ToSampleProvider()) { Volume = gain };
+                    voice.Volume = new RampVolume(voice.Reader.ToSampleProvider(), gain);
                     voice.Fade = new FadeInOutSampleProvider(voice.Volume, fadeMs > 0 && start == TimeSpan.Zero);
                     if (fadeMs > 0 && start == TimeSpan.Zero) voice.Fade.BeginFadeIn(fadeMs);
                     voice.Output = new WasapiOut(device, AudioClientShareMode.Shared, true, 100);
@@ -139,10 +166,10 @@ namespace DaeMusicas
             if (_clock.IsRunning) _clock.Restart(); else _clock.Reset();
         }
 
-        public void SetGain(float gain)
+        public void SetGain(float gain, int rampMs = 80)
         {
             _gain = gain;
-            foreach (var v in _voices) v.Volume.Volume = gain;
+            foreach (var v in _voices) v.Volume.Set(gain, rampMs);
         }
 
         public void Stop(int fadeMs = 0)
@@ -152,7 +179,7 @@ namespace DaeMusicas
             var audible = _clock.IsRunning;
             _clock.Reset();
             _offset = TimeSpan.Zero;
-            Path = null;
+            Source = null;
 
             if (old.Count == 0) return;
             if (fadeMs > 0 && audible)

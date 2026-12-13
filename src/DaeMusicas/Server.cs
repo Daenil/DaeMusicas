@@ -24,6 +24,7 @@ namespace DaeMusicas
 
         private readonly Player _player;
         private readonly Dispatcher _ui;
+        private readonly SimpChat _chat;
         private readonly ConcurrentDictionary<Guid, Channel<string>> _clients = new();
         private readonly CancellationTokenSource _closing = new();
         private WebApplication _app;
@@ -36,6 +37,7 @@ namespace DaeMusicas
         {
             _player = player;
             _ui = ui;
+            _chat = new SimpChat(player);
             Port = player.Settings.Port;
         }
 
@@ -73,7 +75,12 @@ namespace DaeMusicas
                 : Results.NotFound());
             _app.MapGet("/audio/{id}", async (string id) =>
             {
-                var path = await OnUi(() => _player.Library.Find(id)?.Path);
+                var (path, videoId) = await OnUi(() => _player.Library.Find(id) is { } t ? (t.Path, t.VideoId) : (null, null));
+                if (videoId != null)
+                {
+                    var audio = await OnUi(() => YouTube.Loaded(videoId));
+                    return audio != null ? Results.Bytes(audio, "audio/mp4", enableRangeProcessing: true) : Results.NotFound();
+                }
                 return path != null && File.Exists(path)
                     ? Results.File(path, Mime(path), enableRangeProcessing: true)
                     : Results.NotFound();
@@ -83,6 +90,11 @@ namespace DaeMusicas
             _app.MapMethods("/api/mixitup/play", new[] { "GET", "POST" }, (Delegate)MixItUpPlay); // sem o cast, a resposta é descartada
             _app.MapGet("/api/mixitup/atual", () => OnUi(() => _player.CurrentTrack?.Title ?? "Nenhuma música tocando")
                 .ContinueWith(t => Results.Text(t.Result, "text/plain; charset=utf-8")));
+            // Comandos do SIMP chamados pelo Mix It Up: ?user=$username e o texto no corpo ($allargs).
+            _app.MapMethods("/api/simp/{command}", new[] { "GET", "POST" }, (Delegate)SimpCommand);
+            _app.MapGet("/sfx/{token}", () => OnUi(() => _player.SoundData).ContinueWith(t => t.Result != null
+                ? Results.Bytes(t.Result, "audio/mpeg")
+                : Results.NotFound()));
             _app.Map("/ws", WebSocketClient);
 
             _player.Changed += Broadcast;
@@ -104,7 +116,7 @@ namespace DaeMusicas
 
         private Task<T> OnUi<T>(Func<T> action) => _ui.InvokeAsync(action).Task;
 
-        private async Task<IResult> MixItUpPlay(HttpContext context)
+        private static async Task<string> Text(HttpContext context)
         {
             var query = context.Request.Query["q"].ToString();
             if (query.Length == 0 && context.Request.ContentLength is null or > 0)
@@ -123,10 +135,28 @@ namespace DaeMusicas
                 }
                 catch (JsonException) { }
             }
+            return query;
+        }
+
+        private async Task<IResult> SimpCommand(HttpContext context, string command)
+        {
+            var user = context.Request.Query["user"].ToString();
+            var text = await Text(context);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var answer = await _ui.InvokeAsync(() => _chat.Run(command, user, text)).Task.Unwrap();
+            // Fica no registro para saber se uma demora foi do programa ou do Mix It Up.
+            App.Log($"Chat {command} de {user}: {clock.Elapsed.TotalSeconds:0.0}s — {answer}");
+            return Results.Text(answer, "text/plain; charset=utf-8");
+        }
+
+        private async Task<IResult> MixItUpPlay(HttpContext context)
+        {
+            var query = await Text(context);
 
             // A resposta sempre começa com "Tocando" quando dá certo; o Mix It Up devolve o item caso contrário.
             var answer = await OnUi(() =>
             {
+                if (_player.Library.IsSimpActive) return "ERRO: o SIMP está tocando agora.";
                 var track = _player.Search(query);
                 if (track == null) return "ERRO: música não encontrada.";
                 return _player.Play(track.Id) ? $"Tocando: {track.Title}" : "ERRO: não consegui abrir essa música.";
@@ -148,6 +178,7 @@ namespace DaeMusicas
                 case "shuffle": _player.ToggleShuffle(); break;
                 case "repeat": _player.CycleRepeat(); break;
                 case "stop": _player.Stop(); break;
+                case "radio": _player.SetRadio(!_player.Library.Simp.Radio); break;
                 case "playlist":
                     if (_player.Library.FindPlaylist(playlist) == null) return false;
                     _player.SelectPlaylist(playlist, startPlaying: true);
@@ -207,7 +238,12 @@ namespace DaeMusicas
                 trackGain = _player.TrackGain(track),
                 overlay = settings.Overlay,
                 seekToken = _player.SeekToken,
-                previewToken = _player.PreviewToken
+                previewToken = _player.PreviewToken,
+                requester = track != null && _player.Library.IsSimpActive ? track.Requester : null,
+                loading = _player.Loading,
+                soundToken = _player.SoundToken,
+                radio = _player.Library.Simp.Radio,
+                fromRadio = track?.Radio == true && _player.Library.IsSimpActive
             }, Json);
         }
 

@@ -17,11 +17,33 @@ Cada playlist toca sozinha: a fila nunca mistura músicas de playlists diferente
 
 Em **Configurações**, o interruptor **Equalizador de volume** faz todas as músicas tocarem com o mesmo volume médio (-21 LUFS). Cada música é analisada uma única vez, em segundo plano; os arquivos não são alterados. As músicas altas ficam mais baixas, então talvez você precise aumentar o volume geral.
 
+## SIMP: pedidos do chat pelo YouTube
+
+O botão **SIMP** fica acima das playlists. Com ele ativo, o chat pede músicas por nome ou link; o áudio toca direto do YouTube, só na memória (nada é salvo em disco). Na própria tela ficam a fila, quem pediu, a duração máxima, o limite por pessoa, o **rádio** (repete pedidos antigos quando a fila esvazia), o **som ao adicionar** e o **som de fila vazia** (cada um com seu interruptor) e os banidos. A busca da tela mostra sugestões enquanto você digita. No Stream Deck, o SIMP aparece na ação **Trocar de playlist**.
+
+Usar o áudio fora do player oficial contraria os termos de uso do YouTube, e mudanças no site podem quebrar a reprodução até a biblioteca YoutubeExplode ser atualizada.
+
+### Comandos no Mix It Up
+
+Um comando de chat para cada linha, com as ações **Web Request** (`POST`, resposta **Plain Text**) e **Chat** com `$webrequestresult`. O endereço começa com `http://127.0.0.1:47800/api/simp/`.
+
+| Comando | Fim do endereço | Corpo |
+|---|---|---|
+| `%s` | `pedir?user=$username` | `$allargs` |
+| `%skip` | `pular?user=$username` | |
+| `%trocar` | `trocar?user=$username` | |
+| `%atual` | `atual?user=$username` | |
+| `%lista` | `lista?user=$username` | |
+| `%ban` (só streamer) | `banir?user=$username` | `$allargs` |
+| `%unban` (só streamer) | `desbanir?user=$username` | `$allargs` |
+
+Os preços em Reias são o requisito **Currency** de cada comando. Para devolver quando o pedido é recusado, adicione uma ação **Conditional** (`$webrequestresult` contém `ERRO:`) com uma ação **Consumable** que devolve o mesmo valor.
+
 ## API local
 
 Com o programa aberto, controles externos usam `http://127.0.0.1:47800` (só neste computador):
 
-- `POST /api/command/{playpause|next|previous|random|volumeup|volumedown|mute|shuffle|repeat|stop}`
+- `POST /api/command/{playpause|next|previous|random|volumeup|volumedown|mute|shuffle|repeat|stop|radio}` (`radio` liga ou desliga o rádio do SIMP)
 - `POST /api/command/track?id=...` e `POST /api/command/playlist?playlist=...`
 - `GET /api/state`, `GET /api/library`, `GET /api/cover/{id}` e o WebSocket `/ws`
 
@@ -77,3 +99,7 @@ powershell -ExecutionPolicy Bypass -File tools\install.ps1
 ```
 
 Instala o programa em `%LOCALAPPDATA%\Programs\DaeMusicas` e cria os atalhos. Não atualiza com música tocando (use `-Force`). Para só compilar, use `tools\build.ps1`.
+
+## Créditos
+
+A logo "Simp." usa a fonte [Syne](https://fonts.google.com/specimen/Syne), sob a SIL Open Font License 1.1.

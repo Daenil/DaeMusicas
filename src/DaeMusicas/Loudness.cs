@@ -59,9 +59,9 @@ namespace DaeMusicas
             return (shelf, highPass);
         }
 
-        public static (double Lufs, double Peak) Measure(string path, CancellationToken cancel)
+        public static (double Lufs, double Peak) Measure(Func<WaveStream> open, CancellationToken cancel)
         {
-            using var reader = AudioEngine.OpenReader(path);
+            using var reader = open();
             var source = reader.ToSampleProvider();
             var channels = source.WaveFormat.Channels;
             var rate = source.WaveFormat.SampleRate;
